@@ -1,0 +1,47 @@
+# Metadata-driven bronze ingestion: idempotent environment setup, then
+# config-driven ingest from meta.ingestion_config.
+# Runs daily at 02:00 IST. In development mode the schedule is paused automatically.
+resources:
+  jobs:
+    metadata_driven_bronze_ingestion:
+      name: metadata_driven_lakehouse_bronze_ingestion
+
+      schedule:
+        quartz_cron_expression: "0 0 2 * * ?"
+        timezone_id: Asia/Kolkata
+
+      max_concurrent_runs: 1
+
+      # Read by both notebook tasks via dbutils.widgets.get(...)
+      parameters:
+        - name: catalog
+          default: ${var.catalog}
+        - name: pipeline_filter
+          default: ${var.pipeline_filter}
+
+      tasks:
+        - task_key: setup_metadata
+          notebook_task:
+            notebook_path: ../src/00_setup_metadata_tables.ipynb
+          environment_key: default
+          timeout_seconds: 600
+          max_retries: 0
+
+        - task_key: bronze_ingestion
+          depends_on:
+            - task_key: setup_metadata
+          notebook_task:
+            notebook_path: ../src/02_bronze_ingestion.ipynb
+          environment_key: default
+          timeout_seconds: 1800
+          max_retries: 2
+          min_retry_interval_millis: 30000
+          retry_on_timeout: true
+
+      environments:
+        - environment_key: default
+          spec:
+            environment_version: "5"
+            dependencies:
+              # xlsx batch-ingest path (replaces the interactive %pip install cell)
+              - openpyxl
